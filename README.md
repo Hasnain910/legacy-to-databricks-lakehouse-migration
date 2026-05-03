@@ -13,6 +13,7 @@ Bronze rows: 20
 Silver clean rows: 15
 Quarantine rows: 5
 Quality score: 75.0%
+Output folder: ./lakehouse_demo
 ```
 
 ## How it's structured
