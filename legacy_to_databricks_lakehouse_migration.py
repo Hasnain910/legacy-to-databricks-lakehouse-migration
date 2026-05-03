@@ -7,6 +7,7 @@ Messy legacy orders CSV in, clean lakehouse tables out.
 
 import argparse
 import csv
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -28,6 +29,34 @@ RAW_COLUMNS = [
     "source_system",
 ]
 
+CLEAN_COLUMNS = [
+    "order_id",
+    "customer_id",
+    "dealer_group",
+    "region",
+    "order_month",
+    "product_category",
+    "sales_rep",
+    "currency",
+    "net_revenue",
+    "payment_status",
+    "quality_status",
+    "load_batch",
+]
+
+
+@dataclass(frozen=True)
+class MigrationStats:
+    raw_rows: int
+    clean_rows: int
+    duplicate_keys: int
+    negative_revenue: int
+    missing_customer_ids: int
+
+    @property
+    def quality_score(self):
+        return 0.0 if self.raw_rows == 0 else round(self.clean_rows / self.raw_rows * 100, 2)
+
 
 def read_csv(path):
     with path.open("r", newline="", encoding="utf-8") as f:
@@ -42,10 +71,90 @@ def write_csv(path, rows, columns):
         w.writerows(rows)
 
 
-def run_local_pipeline(output_dir, input_path):
+def parse_money(value):
+    try:
+        return float(str(value).replace(",", "").replace("$", "").strip())
+    except ValueError:
+        return 0.0
+
+
+REGION_ALIASES = {
+    "W.": "West", "WEST": "West",
+    "EAST": "East", "NORTH": "North", "CENTRAL": "Central",
+}
+
+
+def normalize_region(raw):
+    val = str(raw or "").strip()
+    return REGION_ALIASES.get(val.upper(), REGION_ALIASES.get(val, val.title()))
+
+
+def normalize_payment_status(status):
+    return "reviewed" if status == "failed" else status or "unknown"
+
+
+def transform_to_silver(rows, load_batch):
+    seen_ids = set()
+    clean_rows = []
+    dup_count = 0
+    neg_rev_count = 0
+    missing_cust_count = 0
+
+    for row in rows:
+        order_id = row.get("order_id", "").strip()
+        customer_id = row.get("customer_id", "").strip()
+        gross_revenue = parse_money(row.get("gross_revenue", "0"))
+        discount_amount = parse_money(row.get("discount_amount", "0"))
+
+        if not order_id:
+            continue
+        if order_id in seen_ids:
+            dup_count += 1
+            continue
+        seen_ids.add(order_id)
+
+        if not customer_id:
+            missing_cust_count += 1
+            continue
+
+        if gross_revenue < 0:
+            neg_rev_count += 1
+            continue
+
+        clean_rows.append(
+            {
+                "order_id": order_id,
+                "customer_id": customer_id,
+                "dealer_group": row.get("dealer_group", "").strip(),
+                "region": normalize_region(row.get("region", "")),
+                "order_month": row.get("order_date", "")[:7],
+                "product_category": row.get("product_category", "").strip(),
+                "sales_rep": row.get("sales_rep", "").strip(),
+                "currency": row.get("currency", "USD").strip() or "USD",
+                "net_revenue": round(max(0.0, gross_revenue - discount_amount), 2),
+                "payment_status": normalize_payment_status(row.get("payment_status", "")),
+                "quality_status": "passed",
+                "load_batch": load_batch,
+            }
+        )
+
+    stats = MigrationStats(
+        raw_rows=len(rows),
+        clean_rows=len(clean_rows),
+        duplicate_keys=dup_count,
+        negative_revenue=neg_rev_count,
+        missing_customer_ids=missing_cust_count,
+    )
+    return clean_rows, stats
+
+
+def run_local_pipeline(output_dir, input_path, load_batch="demo_batch_042"):
     raw_rows = read_csv(input_path)
+    clean_rows, stats = transform_to_silver(raw_rows, load_batch)
+
     write_csv(output_dir / "bronze_legacy_orders.csv", raw_rows, RAW_COLUMNS)
-    return len(raw_rows)
+    write_csv(output_dir / "silver_orders_clean.csv", clean_rows, CLEAN_COLUMNS)
+    return stats
 
 
 def parse_args():
@@ -66,8 +175,10 @@ def main():
     if not input_path.exists():
         raise SystemExit(f"Input CSV does not exist: {input_path}")
 
-    raw_count = run_local_pipeline(args.output, input_path)
-    print(f"Bronze rows: {raw_count:,}")
+    stats = run_local_pipeline(args.output, input_path)
+    print(f"Bronze rows: {stats.raw_rows:,}")
+    print(f"Silver clean rows: {stats.clean_rows:,}")
+    print(f"Quality score: {stats.quality_score}%")
     print(f"Output folder: {args.output.resolve()}")
 
 
