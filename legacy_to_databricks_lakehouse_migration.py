@@ -6,6 +6,7 @@ Messy legacy orders CSV in, clean lakehouse tables out.
 """
 
 import argparse
+import csv
 from pathlib import Path
 
 
@@ -28,6 +29,25 @@ RAW_COLUMNS = [
 ]
 
 
+def read_csv(path):
+    with path.open("r", newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(path, rows, columns):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def run_local_pipeline(output_dir, input_path):
+    raw_rows = read_csv(input_path)
+    write_csv(output_dir / "bronze_legacy_orders.csv", raw_rows, RAW_COLUMNS)
+    return len(raw_rows)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Legacy to Databricks Lakehouse migration.")
     parser.add_argument("--mode", choices=["local", "spark"], default="local")
@@ -38,7 +58,16 @@ def parse_args():
 
 def main():
     args = parse_args()
-    print(f"Mode: {args.mode}")
+
+    if args.mode != "local":
+        raise SystemExit("Only local mode is wired up right now.")
+
+    input_path = args.input or DEFAULT_DEMO_INPUT
+    if not input_path.exists():
+        raise SystemExit(f"Input CSV does not exist: {input_path}")
+
+    raw_count = run_local_pipeline(args.output, input_path)
+    print(f"Bronze rows: {raw_count:,}")
     print(f"Output folder: {args.output.resolve()}")
 
 
