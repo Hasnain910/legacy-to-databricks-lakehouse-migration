@@ -7,6 +7,7 @@ Messy legacy orders CSV in, clean lakehouse tables out.
 
 import argparse
 import csv
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -220,6 +221,7 @@ def parse_args():
     parser.add_argument("--mode", choices=["local", "spark"], default="local")
     parser.add_argument("--input", type=Path, help=f"Input legacy orders CSV path. Defaults to {DEFAULT_DEMO_INPUT}.")
     parser.add_argument("--output", type=Path, default=Path("lakehouse_demo_output"))
+    parser.add_argument("--load-batch", default=os.environ.get("LAKEHOUSE_LOAD_BATCH", "demo_batch_042"))
     return parser.parse_args()
 
 
@@ -233,7 +235,7 @@ def main():
     if not input_path.exists():
         raise SystemExit(f"Input CSV does not exist: {input_path}")
 
-    stats = run_local_pipeline(args.output, input_path)
+    stats = run_local_pipeline(args.output, input_path, args.load_batch)
     print(f"Bronze rows: {stats.raw_rows:,}")
     print(f"Silver clean rows: {stats.clean_rows:,}")
     print(f"Quarantine rows: {stats.quarantine_rows:,}")
