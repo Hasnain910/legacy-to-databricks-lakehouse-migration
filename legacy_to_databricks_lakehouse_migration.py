@@ -7,6 +7,7 @@ Messy legacy orders CSV in, clean lakehouse tables out.
 
 import argparse
 import csv
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +50,14 @@ QUARANTINE_COLUMNS = [
     "reason_code",
     "recommended_action",
     "load_batch",
+]
+
+GOLD_COLUMNS = [
+    "order_month",
+    "region",
+    "product_category",
+    "orders",
+    "net_revenue",
 ]
 
 
@@ -179,13 +188,30 @@ def transform_to_silver(rows, load_batch):
     return clean_rows, quarantine_rows, stats
 
 
+def build_gold_revenue_table(clean_rows):
+    agg = defaultdict(lambda: {"orders": 0, "net_revenue": 0.0})
+
+    for row in clean_rows:
+        k = (str(row["order_month"]), str(row["region"]), str(row["product_category"]))
+        agg[k]["orders"] += 1
+        agg[k]["net_revenue"] += float(row["net_revenue"])
+
+    return [
+        {"order_month": m, "region": r, "product_category": c,
+         "orders": v["orders"], "net_revenue": round(v["net_revenue"], 2)}
+        for (m, r, c), v in sorted(agg.items())
+    ]
+
+
 def run_local_pipeline(output_dir, input_path, load_batch="demo_batch_042"):
     raw_rows = read_csv(input_path)
     clean_rows, quarantine_rows, stats = transform_to_silver(raw_rows, load_batch)
+    gold_rows = build_gold_revenue_table(clean_rows)
 
     write_csv(output_dir / "bronze_legacy_orders.csv", raw_rows, RAW_COLUMNS)
     write_csv(output_dir / "silver_orders_clean.csv", clean_rows, CLEAN_COLUMNS)
     write_csv(output_dir / "silver_orders_quarantine.csv", quarantine_rows, QUARANTINE_COLUMNS)
+    write_csv(output_dir / "gold_revenue_by_month_region.csv", gold_rows, GOLD_COLUMNS)
     return stats
 
 
