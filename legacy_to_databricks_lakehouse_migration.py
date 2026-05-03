@@ -44,11 +44,19 @@ CLEAN_COLUMNS = [
     "load_batch",
 ]
 
+QUARANTINE_COLUMNS = [
+    *RAW_COLUMNS,
+    "reason_code",
+    "recommended_action",
+    "load_batch",
+]
+
 
 @dataclass(frozen=True)
 class MigrationStats:
     raw_rows: int
     clean_rows: int
+    quarantine_rows: int
     duplicate_keys: int
     negative_revenue: int
     missing_customer_ids: int
@@ -93,9 +101,18 @@ def normalize_payment_status(status):
     return "reviewed" if status == "failed" else status or "unknown"
 
 
+def recommend_action(reasons):
+    if any("negative" in r for r in reasons):
+        return "finance review"
+    if any("duplicate" in r for r in reasons):
+        return "keep first valid row"
+    return "source-system review"
+
+
 def transform_to_silver(rows, load_batch):
     seen_ids = set()
     clean_rows = []
+    quarantine_rows = []
     dup_count = 0
     neg_rev_count = 0
     missing_cust_count = 0
@@ -105,20 +122,33 @@ def transform_to_silver(rows, load_batch):
         customer_id = row.get("customer_id", "").strip()
         gross_revenue = parse_money(row.get("gross_revenue", "0"))
         discount_amount = parse_money(row.get("discount_amount", "0"))
+        reasons = []
 
         if not order_id:
-            continue
-        if order_id in seen_ids:
+            reasons.append("missing_order_id")
+        elif order_id in seen_ids:
             dup_count += 1
-            continue
-        seen_ids.add(order_id)
+            reasons.append("duplicate_order_id")
+        else:
+            seen_ids.add(order_id)
 
         if not customer_id:
             missing_cust_count += 1
-            continue
+            reasons.append("missing_customer_id")
 
         if gross_revenue < 0:
             neg_rev_count += 1
+            reasons.append("negative_revenue")
+
+        if reasons:
+            quarantine_rows.append(
+                {
+                    **row,
+                    "reason_code": " | ".join(reasons),
+                    "recommended_action": recommend_action(reasons),
+                    "load_batch": load_batch,
+                }
+            )
             continue
 
         clean_rows.append(
@@ -141,19 +171,21 @@ def transform_to_silver(rows, load_batch):
     stats = MigrationStats(
         raw_rows=len(rows),
         clean_rows=len(clean_rows),
+        quarantine_rows=len(quarantine_rows),
         duplicate_keys=dup_count,
         negative_revenue=neg_rev_count,
         missing_customer_ids=missing_cust_count,
     )
-    return clean_rows, stats
+    return clean_rows, quarantine_rows, stats
 
 
 def run_local_pipeline(output_dir, input_path, load_batch="demo_batch_042"):
     raw_rows = read_csv(input_path)
-    clean_rows, stats = transform_to_silver(raw_rows, load_batch)
+    clean_rows, quarantine_rows, stats = transform_to_silver(raw_rows, load_batch)
 
     write_csv(output_dir / "bronze_legacy_orders.csv", raw_rows, RAW_COLUMNS)
     write_csv(output_dir / "silver_orders_clean.csv", clean_rows, CLEAN_COLUMNS)
+    write_csv(output_dir / "silver_orders_quarantine.csv", quarantine_rows, QUARANTINE_COLUMNS)
     return stats
 
 
@@ -178,6 +210,7 @@ def main():
     stats = run_local_pipeline(args.output, input_path)
     print(f"Bronze rows: {stats.raw_rows:,}")
     print(f"Silver clean rows: {stats.clean_rows:,}")
+    print(f"Quarantine rows: {stats.quarantine_rows:,}")
     print(f"Quality score: {stats.quality_score}%")
     print(f"Output folder: {args.output.resolve()}")
 
