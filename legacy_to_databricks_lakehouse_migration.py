@@ -216,11 +216,78 @@ def run_local_pipeline(output_dir, input_path, load_batch="demo_batch_042"):
     return stats
 
 
+def run_spark_pipeline(input_path, database="portfolio_lakehouse", load_batch="demo_batch_042"):
+    """PySpark + Delta version for Databricks jobs or notebooks."""
+    from pyspark.sql import SparkSession, Window
+    from pyspark.sql import functions as F
+
+    spark = SparkSession.builder.appName("legacy-to-databricks-lakehouse").getOrCreate()
+    spark.sql(f"CREATE DATABASE IF NOT EXISTS {database}")
+
+    bronze = (
+        spark.read.option("header", "true")
+        .option("inferSchema", "true")
+        .option("mergeSchema", "true")
+        .csv(input_path)
+        .withColumn("load_batch", F.lit(load_batch))
+        .withColumn("ingested_at", F.current_timestamp())
+    )
+    bronze.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(
+        f"{database}.bronze_legacy_orders"
+    )
+
+    duplicate_window = Window.partitionBy("order_id").orderBy(F.col("ingested_at").desc())
+    checked = (
+        bronze.withColumn("rn", F.row_number().over(duplicate_window))
+        .withColumn(
+            "reason_code",
+            F.concat_ws(
+                " | ",
+                F.when(F.col("rn") > 1, F.lit("duplicate_order_id")),
+                F.when(F.col("customer_id").isNull() | (F.col("customer_id") == ""), F.lit("missing_customer_id")),
+                F.when(F.col("gross_revenue").cast("double") < 0, F.lit("negative_revenue")),
+            ),
+        )
+    )
+
+    quarantine = checked.filter(F.col("reason_code") != "").drop("rn")
+    quarantine.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(
+        f"{database}.silver_orders_quarantine"
+    )
+
+    clean = (
+        checked.filter(F.col("reason_code") == "")
+        .drop("reason_code", "rn")
+        .withColumn("region", F.initcap(F.regexp_replace("region", r"^W\\.$", "West")))
+        .withColumn("order_month", F.date_format(F.to_date("order_date"), "yyyy-MM"))
+        .withColumn("net_revenue", F.col("gross_revenue").cast("double") - F.col("discount_amount").cast("double"))
+        .withColumn("payment_status", F.when(F.col("payment_status") == "failed", "reviewed").otherwise(F.col("payment_status")))
+        .withColumn("quality_status", F.lit("passed"))
+        .select(CLEAN_COLUMNS)
+    )
+    clean.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(
+        f"{database}.silver_orders_clean"
+    )
+
+    gold = (
+        clean.groupBy("order_month", "region", "product_category")
+        .agg(
+            F.count("*").alias("orders"),
+            F.round(F.sum("net_revenue"), 2).alias("net_revenue"),
+        )
+        .select(GOLD_COLUMNS)
+    )
+    gold.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(
+        f"{database}.gold_revenue_by_month_region"
+    )
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Legacy to Databricks Lakehouse migration.")
     parser.add_argument("--mode", choices=["local", "spark"], default="local")
     parser.add_argument("--input", type=Path, help=f"Input legacy orders CSV path. Defaults to {DEFAULT_DEMO_INPUT}.")
     parser.add_argument("--output", type=Path, default=Path("lakehouse_demo_output"))
+    parser.add_argument("--database", default=os.environ.get("LAKEHOUSE_DATABASE", "portfolio_lakehouse"))
     parser.add_argument("--load-batch", default=os.environ.get("LAKEHOUSE_LOAD_BATCH", "demo_batch_042"))
     return parser.parse_args()
 
@@ -228,8 +295,12 @@ def parse_args():
 def main():
     args = parse_args()
 
-    if args.mode != "local":
-        raise SystemExit("Only local mode is wired up right now.")
+    if args.mode == "spark":
+        if not args.input:
+            raise SystemExit("--input is required for --mode spark")
+        run_spark_pipeline(str(args.input), args.database, args.load_batch)
+        print(f"Spark Lakehouse tables written to database: {args.database}")
+        return
 
     input_path = args.input or DEFAULT_DEMO_INPUT
     if not input_path.exists():
