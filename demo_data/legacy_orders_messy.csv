@@ -1,0 +1,21 @@
+order_id,customer_id,dealer_group,region,order_date,product_category,sales_rep,currency,gross_revenue,discount_amount,payment_status,source_system
+ORD-01000,C-0100,North Auto,W.,2026-01-01,Parts,A. Khan,USD,-120.00,0.00,paid,legacy_erp
+ORD-01001,C-0101,City Motors,Central,2026-01-02,Service,M. Patel,USD,557.00,3.00,pending,legacy_erp
+ORD-01002,C-0102,Westside Motors,West,2026-01-03,Fleet,S. Rivera,USD,574.00,6.00,failed,legacy_erp
+ORD-01003,,Eastline Auto,East,2026-01-04,Warranty,J. Chen,USD,591.00,9.00,manual_review,legacy_erp
+ORD-01004,C-0104,Metro Fleet,North,2026-01-05,Retail,N. Brooks,USD,608.00,12.00,paid,legacy_erp
+ORD-01004,C-0105,North Auto,Central,2026-01-06,Parts,A. Khan,USD,625.00,15.00,pending,legacy_erp
+ORD-01006,C-0106,City Motors,West,2026-01-07,Service,M. Patel,USD,642.00,18.00,failed,legacy_erp
+ORD-01007,C-0107,Westside Motors,EAST,2026-01-08,Fleet,S. Rivera,USD,659.00,21.00,manual_review,legacy_erp
+ORD-01008,C-0108,Eastline Auto,North,2026-01-09,Warranty,J. Chen,USD,676.00,24.00,paid,legacy_erp
+ORD-01009,C-0109,Metro Fleet,Central,2026-01-10,Retail,N. Brooks,USD,-188.00,27.00,pending,legacy_erp
+ORD-01010,C-0110,North Auto,West,2026-01-11,Parts,A. Khan,USD,710.00,0.00,failed,legacy_erp
+ORD-01011,C-0111,City Motors,East,2026-01-12,Service,M. Patel,USD,727.00,33.00,manual_review,legacy_erp
+ORD-01012,C-0112,Westside Motors,North,2026-01-13,Fleet,S. Rivera,USD,744.00,36.00,paid,legacy_erp
+ORD-01013,C-0113,Eastline Auto,Central,2026-01-14,Warranty,J. Chen,USD,761.00,39.00,pending,legacy_erp
+ORD-01014,,Metro Fleet,West,2026-01-15,Retail,N. Brooks,USD,778.00,42.00,failed,legacy_erp
+ORD-01015,C-0115,North Auto,East,2026-01-16,Parts,A. Khan,USD,795.00,45.00,manual_review,legacy_erp
+ORD-01016,C-0116,City Motors,W.,2026-01-17,Service,M. Patel,USD,812.00,48.00,paid,legacy_erp
+ORD-01017,C-0117,Westside Motors,Central,2026-01-18,Fleet,S. Rivera,USD,829.00,51.00,pending,legacy_erp
+ORD-01018,C-0118,Eastline Auto,West,2026-01-19,Warranty,J. Chen,USD,846.00,54.00,failed,legacy_erp
+ORD-01019,C-0119,Metro Fleet,East,2026-01-20,Retail,N. Brooks,USD,863.00,57.00,manual_review,legacy_erp
