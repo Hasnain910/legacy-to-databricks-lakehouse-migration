@@ -2,7 +2,7 @@
 
 Messy legacy orders CSV in, clean lakehouse tables out.
 
-Bronze keeps the raw dump untouched. Silver validates, deduplicates, and normalizes. Quarantine catches bad records (duplicate order IDs, missing customers, negative revenue). Gold aggregates net revenue by month/region/category.
+Bronze keeps the raw dump untouched. Silver validates, removes duplicates and normalizes. Quarantine catches bad records (duplicate order IDs, missing customers, negative revenue). Gold aggregates net revenue by month/region/category.
 
 ```bash
 python legacy_to_databricks_lakehouse_migration.py --mode local --output ./lakehouse_demo
@@ -39,4 +39,4 @@ python legacy_to_databricks_lakehouse_migration.py --mode spark --input /mnt/raw
 
 I quarantine instead of dropping because dropped rows are invisible problems. The quarantine file has a `recommended_action` column so it's not just a dump; there's a next step attached to each rejection.
 
-The Gold table is intentionally simple (groupBy + sum). In practice I'd probably materialize this as a Delta table with OPTIMIZE + ZORDER on the region column, but for a demo the logic matters more than the tuning.
+The Gold table is intentionally simple (groupBy + sum). In practice I'd probably materialize this as a Delta table with OPTIMIZE + ZORDER on the region column, but for demo purposes, I think the logic matters more than the tuning.
